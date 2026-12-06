@@ -1,0 +1,27 @@
+name: hermes-wellness
+version: 0.1.0
+manifest_version: 2
+api_version: 1
+license: MIT
+homepage: https://github.com/saranya108-cloud/hermes-wellness
+description: Local-first, user-defined personal wellness tracker (episodes, measurements, activities, factual medication logs, quiet-hours reminders, and local exports)
+tags:
+  - wellness
+  - personal-tracker
+  - local-first
+provides_tools:
+  - wellness_manage_area
+  - wellness_log
+  - wellness_close_episode
+  - wellness_correct_entry
+  - wellness_delete_entry
+  - wellness_med_elapsed
+  - wellness_summary
+  - wellness_export
+  - wellness_reminders
+config_schema:
+  db_path:
+    type: str
+    default: ""
+    label: "Database path"
+    description: "Optional override path for local SQLite storage (defaults to ~/.hermes-wellness/wellness.db)."
