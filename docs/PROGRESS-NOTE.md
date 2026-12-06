@@ -1,25 +1,80 @@
 # Hermes Wellness Progress Note and Model Handoff
 
 **Status date:** December 6, 2026  
-**Project phase:** v1 design consolidated; phased implementation plan drafted for owner approval  
+**Project phase:** `v0.1.1` implemented, verified on Hermes Agent `v0.23.6`, and live in daily trial  
 **Authoritative repository:** <https://github.com/saranya108-cloud/hermes-wellness>  
 **Default branch:** `main`  
-**Baseline prior to this update:** `a1baaaa`
+**Latest pushed commit prior to this note:** `a0f748c`
 
 ## Read this first
 
-Hermes Wellness has completed its `v1` architectural design and drafted a phased
-implementation plan ([implementation-plan.md](implementation-plan.md)). The
-repository still contains **no application code, package manifest, database,
-tests, CLI, or working Hermes plugin**.
-
-Do **not** write application code, create the database, add dependencies,
-implement the CLI/plugin, or begin migrations until the project owner explicitly
-approves the completed `v1` design and implementation plan.
+Hermes Wellness `v0.1.1` is now a **working, local-first personal wellness
+tracker and Hermes Agent plugin** (stdlib-only Python runtime, zero external
+dependencies). All six phases of the approved `v1` implementation plan are
+complete, verified with 20 synthetic unit/integration tests (`python3 -W error`),
+validated against **Hermes Agent v0.23.6** (`hermes plugins doctor . --ci` and
+`hermes plugins validate .`), and verified in live use on macOS Desktop +
+Telegram gateway.
 
 No real tracker entries, medical records, chat transcripts, credentials, or
 other personal health information may be committed to this public repository.
 Use synthetic examples only.
+
+## Accomplished today (December 6, 2026)
+
+1. **Architectural review & design finalization (`6c98a06`):**
+   - Resolved all core `v1` product and architectural decisions with the project
+     owner: zero built-in conditions, three lightweight tracking patterns
+     (`episode`, `measurement`, `activity_log`), strictly opt-in fields,
+     save-when-clear + deterministic clarification, linked non-causal
+     multi-category entries, Core-owned reminders & quiet hours, local SQLite
+     (`0700`/`0600`), Markdown/CSV/JSON exports, thin local CLI, and the Hermes
+     privacy boundary (including `MEMORY.md` prohibition).
+   - Fixed the stale MIT license placeholder in `docs/repository-structure.md`,
+     added defensive `.gitignore`, updated all design docs, and authored
+     [implementation-plan.md](implementation-plan.md).
+2. **Full `v0.1.0` implementation across all 6 phases (`289d21e`):**
+   - **Phase 1:** `pyproject.toml`, domain models (`core/models.py`), storage
+     port (`storage/repository.py`), and local SQLite store
+     (`storage/sqlite_store.py`) with `0700`/`0600` permissions, WAL mode,
+     foreign keys, `schema_version = 1`, and zero built-in categories.
+   - **Phase 2:** User-defined area lifecycle (`create`, `list`, `update`,
+     `pause`, `resume`, `archive`) and deterministic validation
+     (`core/validation.py`, `core/service.py`).
+   - **Phase 3:** Save-when-clear writes with concise receipts, deterministic
+     `needs_clarification`, episode start/close lifecycle (exact/approximate/unknown
+     end times), factual medication logging + elapsed-time queries, linked
+     multi-category writes (`related_to`), append-only revisions + undo, and
+     reversible soft-delete with explicit notice of the permanent hard-delete
+     (`purge`) option.
+   - **Phase 4:** Clock-injectable Core reminder & quiet-hours state machine
+     (`core/reminders.py`) with overnight quiet-hours holding, single
+     deduplicated episode check-in delivery on quiet-hours exit, and
+     non-nagging skipped scheduled reminders.
+   - **Phase 5:** Factual period summaries (`reporting/summaries.py`),
+     user-initiated Markdown/CSV/JSON downloads with privacy notice
+     (`core/downloads.py`), and thin local `hermes-wellness` CLI (`cli/main.py`).
+   - **Phase 6:** Standalone Hermes Agent plugin packaging (`plugin.yaml`,
+     root `__init__.py` shim, `adapters/hermes/{schemas,tools,__init__}.py`,
+     and bundled `skills/wellness-tracker/SKILL.md` with `MEMORY.md`
+     prohibition and urgent-risk guidance). Verified live against Hermes Agent
+     `v0.23.6` (`hermes plugins doctor . --ci` + `hermes plugins validate .`).
+3. **First live trial & `v0.1.1` polish release (`a0f748c`):**
+   - Installed and exercised live in Hermes Agent (macOS Desktop + Telegram
+     gateway) across episodes, backdated entries, factual medication elapsed-time
+     queries, timestamp corrections/revisions, summaries, and reminders.
+   - Shipped `v0.1.1` addressing trial feedback:
+     - Added `update` action to `wellness_manage_area` (and CLI `area update`)
+       plus scheduled reminders on `activity_log` areas;
+     - Added structured per-item clarifications in multi-entry `wellness_log`
+       batches;
+     - Added opt-in factual `dose_amount` and `dose_unit` fields + factual
+       `episode_dose_count` (preserving the strict no-dosing-advice boundary);
+     - Collapsed duplicate co-occurrence links in `wellness_summary`;
+     - Updated `README.md` to reflect the working plugin and install steps.
+   - Verified `v0.1.1` live after `hermes plugins update hermes-wellness`
+     (20/20 synthetic tests passing under `python3 -W error`, Hermes doctor &
+     validate passing).
 
 ## Project objective
 
@@ -230,35 +285,36 @@ nagged for.
   skill **prohibits copying raw wellness history into Hermes's cross-session
   memory (`MEMORY.md`)**.
 
+### 14. Deletion semantics (soft-delete default + hard-delete option)
+
+Deleting an entry defaults to **reversible soft-delete** (`deleted_at` stamped,
+hidden from active views and summaries, recorded in `revisions`, and restorable
+via undo/restore). Every delete receipt explicitly informs the user that they
+also have the option to **permanently hard-delete** (`purge`) the entry and its
+revisions from local SQLite at any time.
+
 ## Current repository state
 
-The public repository is named `saranya108-cloud/hermes-wellness`. It was first
-created with an accidental trailing hyphen and then renamed successfully.
-GitHub redirects the former address, but the canonical address above should be
-used in all new references.
+The public repository is `saranya108-cloud/hermes-wellness` (`main` branch).
+At `a0f748c`, `main` contains:
 
-The repository is public and uses the `main` branch. It currently contains:
-
-- `README.md` — project overview, principles, draft status, personal-use
-  examples, local-data boundary, and safety disclaimer;
+- `README.md` — working `v0.1.1` overview, Hermes install/enable steps, tool
+  list, CLI quickstart, privacy boundary, and non-medical-device disclaimer;
 - `LICENSE` — MIT License, copyright 2026 `saranya108-cloud`;
 - `.gitignore` — defensive exclusions for local SQLite databases, exports,
   downloads, profiles, `.env` files, logs, and Python caches;
-- `docs/concept.md` — consolidated `v1` product concept, tracking patterns,
-  interaction rules, quiet-hours policy, and open items;
-- `docs/data-model.md` — consolidated `v1` conceptual & SQLite storage model,
-  revisions, relationships, reminder state, and exports;
-- `docs/privacy-and-safety.md` — local storage permissions, Hermes & LLM
-  privacy boundary (including `MEMORY.md` prohibition), user-controlled
-  downloads, and safety boundaries;
-- `docs/repository-structure.md` — agreed `v1` package and adapter boundaries
-  (MIT license inconsistency resolved);
-- `docs/implementation-plan.md` — drafted phased `v1` implementation plan for
-  owner review; and
-- `docs/PROGRESS-NOTE.md` — this progress note and handoff.
-
-There is still no source package, `pyproject.toml`, database, test suite, CLI,
-CI workflow, release, or working Hermes integration.
+- `pyproject.toml`, `plugin.yaml`, `__init__.py` — Python package metadata
+  (`v0.1.1`, zero runtime dependencies) and standalone Hermes Agent plugin
+  manifest/shim;
+- `src/hermes_wellness/` — assistant-independent Core (`models`, `validation`,
+  `service`, `reminders`, `downloads`), local SQLite storage (`repository`,
+  `sqlite_store`), factual reporting (`reporting/summaries`), thin local CLI
+  (`cli/main`), and Hermes Agent adapter (`adapters/hermes/` + bundled
+  `SKILL.md`);
+- `tests/` — 20 synthetic unit and integration tests passing under
+  `python3 -W error`; and
+- `docs/` — consolidated design docs, phased implementation plan, and this
+  progress note.
 
 ## Authoritative project state
 
@@ -266,34 +322,19 @@ The GitHub repository is the authoritative project source. Future work should
 begin from the current `main` branch rather than an earlier chat attachment,
 export, or saved ZIP.
 
-## Remaining open design ambiguities (flagged, not silently resolved)
+## Remaining open items / candidates for `v0.1.2`
 
-The following items remain genuinely open and must be confirmed rather than
-assumed during implementation:
-
-1. **Deletion vs. revision history and backups:** Whether `v1` entry deletion
-   defaults to soft-delete (reversible via undo/revision history) plus an
-   explicit permanent-purge command, or immediate hard-delete.
-2. **Urgent-risk policy wording and triggers:** Exact phrasing and narrow
-   triggering guidance for statements that may indicate acute emergency risk.
-3. **Target Hermes Agent runtime verification:** Exact Hermes Agent version,
-   `plugin.yaml` schema, `register(ctx)` hook details, and scheduler/outbound
-   notification APIs must be verified against the target Hermes Agent runtime
-   before implementing Phase 6 (Hermes adapter).
-4. **Continuous/multi-day symptom aggregation:** If a user switches a symptom
-   area between `episode` and `activity_log` patterns over time, how summaries
-   combine mixed records remains to be decided if real use requires it.
-
-## Recommended next work sequence
-
-1. **Owner review of updated design docs and implementation plan.** Review the
-   diff across `docs/` and [implementation-plan.md](implementation-plan.md).
-2. **Resolve the two small product ambiguities** (deletion semantics and
-   urgent-risk wording) before Phase 3 and Phase 6 respectively.
-3. **Obtain explicit owner approval** to commit the design docs and begin
-   Phase 1 of the implementation plan.
-4. **Implement phase-by-phase** using synthetic data only, verifying each slice's
-   acceptance criteria before advancing.
+- **Telegram daily-use UX pass:** Observe real-world reminder → reply → auto-log
+  friction over Telegram (and whether any shortcut or reply-handling ergonomics
+  help).
+- **Exercise remaining untested paths in live use:** `wellness_export` (CSV /
+  Markdown / JSON), `wellness_reminders` overnight quiet-hours rollover, and
+  `wellness_delete_entry` restore/purge.
+- **Mixed-pattern symptom aggregation (low priority):** If a user switches a
+  symptom area between `episode` and `activity_log` patterns over time, decide
+  how summaries should combine mixed records if real use requires it.
+- **CI / automated checks (deferred beyond `v1`):** Optional GitHub Actions
+  workflow running `python3 -W error -m unittest` on PRs.
 
 ## Authority and change boundaries
 
@@ -301,30 +342,17 @@ assumed during implementation:
 - Read-only inspection and analysis are allowed without additional permission.
 - Ask before editing source, tests, configuration, or additional documentation;
   installing dependencies; creating branches, issues, or pull requests; or
-  changing repository settings.
-- Do not create a working plugin, database, dashboard, scheduler, notification,
-  or cloud service until the design and implementation plan are approved.
+  committing/pushing changes.
 - Do not add real health information to tests, examples, issues, logs, or commit
   messages.
 - Do not connect to healthcare systems or build medical-record import features.
-- Do not convert medication timing into dosing advice.
+- Do not convert medication timing or dose counts into dosing advice or max-dose
+  safety verdicts.
 - Preserve unresolved choices and meaningful caveats in future handoffs.
 
-## Definition of a successful next milestone
+## Definition of a successful next milestone (`v0.1.2`)
 
-The next milestone is an approved design for a minimal Hermes-chat-first
-prototype. It should define:
-
-- the user-created tracker model;
-- the minimum fields and conversational flows for the initial four tracking
-  areas;
-- factual medication and episode behavior;
-- reminder and quiet-hours rules;
-- the local storage and model-privacy boundary;
-- the Hermes integration seam;
-- correction, review, summary, and download behavior;
-- safety and non-goals; and
-- acceptance criteria that can be tested with synthetic data.
-
-Reaching that milestone does not require a dashboard, healthcare integration,
-cloud sync, a condition-template library, or production deployment.
+A focused UX polish release informed by 1–2 weeks of real daily use (including
+Telegram logging, scheduled reminders across quiet hours, and clinician-ready
+CSV/Markdown downloads), keeping the core simple, local-first, and strictly
+within the factual non-medical-device boundary.
