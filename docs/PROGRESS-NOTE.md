@@ -1,22 +1,21 @@
 # Hermes Wellness Progress Note and Model Handoff
 
-**Status date:** December 5, 2026  
-**Project phase:** Product definition and design outline  
+**Status date:** December 6, 2026  
+**Project phase:** v1 design consolidated; phased implementation plan drafted for owner approval  
 **Authoritative repository:** <https://github.com/saranya108-cloud/hermes-wellness>  
 **Default branch:** `main`  
-**Baseline reviewed for this note:** `d8fbd3c4393719973d164f829f7da2f294f811ec`
+**Baseline prior to this update:** `a1baaaa`
 
 ## Read this first
 
-Hermes Wellness is an early design-stage project. The repository contains a
-README, an MIT license, and design documents. It does **not** contain a working
-plugin, application code, package manifest, database, tests, reminders, or user
-interface.
+Hermes Wellness has completed its `v1` architectural design and drafted a phased
+implementation plan ([implementation-plan.md](implementation-plan.md)). The
+repository still contains **no application code, package manifest, database,
+tests, CLI, or working Hermes plugin**.
 
-Do not treat the proposed repository tree as approved implementation work. The
-next model should continue design work, preserve the decisions below, and obtain
-the project owner's approval of the completed design before creating application code,
-installing dependencies, or scaffolding the plugin.
+Do **not** write application code, create the database, add dependencies,
+implement the CLI/plugin, or begin migrations until the project owner explicitly
+approves the completed `v1` design and implementation plan.
 
 No real tracker entries, medical records, chat transcripts, credentials, or
 other personal health information may be committed to this public repository.
@@ -150,19 +149,23 @@ the episode remains open; Hermes must not invent an ending.
 This six-hour behavior is configuration for the initial migraine tracker. It is not a
 universal rule for every user or tracking area.
 
-### 8. Quiet hours are configurable by each user
+### 8. Quiet hours and reminders are owned by the Wellness Core
 
 Hermes asks whether the user wants quiet hours and, if so, when they begin and
-end. No wellness alert should be delivered during quiet hours. An alert that
-becomes due during quiet hours remains pending rather than being discarded or
-treated as a response.
+end. No wellness alert is delivered during quiet hours. The **Wellness Core**
+(not free-form Hermes cron prompts) owns reminder state, quiet hours,
+deduplication, and skip behavior:
 
-It remains undecided whether a pending alert should be delivered immediately
-when quiet hours end. Do not invent this behavior during implementation.
+- **Held episode check-ins** that become due during quiet hours remain pending
+  and are delivered **once** when quiet hours end (deduplicated even if multiple
+  intervals elapsed).
+- **Stale scheduled measurement reminders** that fall inside quiet hours are
+  **skipped** without nagging; Core waits for the next scheduled reminder time.
 
 ### 9. Scheduled measurements use simple reminders
 
-For a scheduled measurement such as blood pressure, Hermes asks the user:
+For a scheduled measurement such as blood pressure, weight, or blood glucose,
+Hermes asks the user:
 
 - how often they want to record it;
 - what time or times they choose; and
@@ -171,26 +174,61 @@ For a scheduled measurement such as blood pressure, Hermes asks the user:
 Hermes records the schedule selected by the user. It must not recommend a
 medically appropriate frequency or measurement time.
 
-Each scheduled reminder is sent once. If ignored, Hermes waits for the next
-scheduled reminder. It does not send a second reminder, invent a reading, or
-mark the measurement as missed unless the user explicitly records that fact.
-A late measurement is stored with the actual measurement time.
-
-This non-nagging behavior is a provisional first-version default. It may later
-become configurable if real use demonstrates a need, but no additional reminder
-logic is currently approved.
+Each scheduled reminder is sent once. If ignored or skipped due to quiet hours,
+Core waits for the next scheduled reminder. It does not send a second reminder,
+invent a reading, or mark the measurement as missed unless the user explicitly
+records that fact. A late measurement is stored with the actual measurement time.
 
 ### 10. Unknown information stays unknown
 
 Hermes must not fill gaps by guessing. The original user statement is retained
 with the structured interpretation. Occurrence time and logging time are
-separate. Corrections must be attributable, and summaries must distinguish:
+separate. Corrections are attributable through append-only revisions, and
+summaries must distinguish:
 
 - facts directly recorded by the user;
 - causes or relationships suggested by the user; and
 - associations observed by the software.
 
 Automated observations must not be described as proven causes.
+
+### 11. Zero built-in conditions, three lightweight patterns, strictly opt-in extras
+
+A fresh install contains **zero built-in health conditions or categories**. Every
+user creates only the categories they want (e.g., migraine, neck pain,
+lower-back pain, exercise, blood pressure, weight, blood glucose).
+
+Behind conversational setup, Core maps each category to one of three lightweight
+patterns: **Episode**, **Measurement**, or **Activity / Quick Log**. Optional
+fields — including a simple 1–10 pain/severity scale, triggers, treatment
+response, duration, and notes — are **strictly opt-in** and never required or
+nagged for.
+
+### 12. Save-when-clear, deterministic clarification, and linked multi-category entries
+
+- **Save-when-clear:** When required facts are present, Core saves immediately
+  and returns a concise receipt supporting immediate correction or undo.
+- **Deterministic clarification:** Core returns `needs_clarification` (pausing
+  before save) **only** for genuinely required missing facts: medication time
+  taken, episode end time on close, or an ambiguous tracking category.
+- **Linked multi-category entries:** A single conversational statement may
+  create entries in multiple areas linked via a non-causal `Relationship`
+  (`related_to`) without implying causation.
+
+### 13. Local SQLite storage, v1 interface scope, exports, and Hermes privacy boundary
+
+- **Storage:** Local single-file SQLite (`~/.hermes-wellness/wellness.db`,
+  `0700` dir / `0600` file permissions, stdlib `sqlite3`, append-only
+  `revisions` table). Separate DB encryption is deferred beyond `v1`.
+- **Interface (`v1`):** Hermes chat + thin local CLI (`hermes-wellness`) only.
+  No web or desktop dashboard in `v1`.
+- **Downloads:** User-initiated local **Markdown**, **CSV**, and **JSON**
+  exports.
+- **Hermes privacy boundary:** Tool calls return minimal scoped records rather
+  than dumping full history into LLM context; cloud LLM transmission and Hermes
+  session logs (`~/.hermes/`) are explicitly disclosed; and the Hermes plugin
+  skill **prohibits copying raw wellness history into Hermes's cross-session
+  memory (`MEMORY.md`)**.
 
 ## Current repository state
 
@@ -199,24 +237,28 @@ created with an accidental trailing hyphen and then renamed successfully.
 GitHub redirects the former address, but the canonical address above should be
 used in all new references.
 
-The repository is public and uses the `main` branch. At the baseline reviewed
-for this note, `main` contains:
+The repository is public and uses the `main` branch. It currently contains:
 
 - `README.md` — project overview, principles, draft status, personal-use
   examples, local-data boundary, and safety disclaimer;
 - `LICENSE` — MIT License, copyright 2026 `saranya108-cloud`;
-- `docs/concept.md` — goals, non-goals, interaction decisions, privacy boundary,
-  and open design decisions;
-- `docs/data-model.md` — proposed concepts for profiles, wellness areas, fields,
-  entries, reminders, revisions, relationships, queries, and downloads;
-- `docs/privacy-and-safety.md` — local-data policy, user-controlled downloads,
-  repository hygiene, interpretation limits, urgent-situation boundary, and
-  security questions; and
-- `docs/repository-structure.md` — proposed future package organization and
-  component boundaries.
+- `.gitignore` — defensive exclusions for local SQLite databases, exports,
+  downloads, profiles, `.env` files, logs, and Python caches;
+- `docs/concept.md` — consolidated `v1` product concept, tracking patterns,
+  interaction rules, quiet-hours policy, and open items;
+- `docs/data-model.md` — consolidated `v1` conceptual & SQLite storage model,
+  revisions, relationships, reminder state, and exports;
+- `docs/privacy-and-safety.md` — local storage permissions, Hermes & LLM
+  privacy boundary (including `MEMORY.md` prohibition), user-controlled
+  downloads, and safety boundaries;
+- `docs/repository-structure.md` — agreed `v1` package and adapter boundaries
+  (MIT license inconsistency resolved);
+- `docs/implementation-plan.md` — drafted phased `v1` implementation plan for
+  owner review; and
+- `docs/PROGRESS-NOTE.md` — this progress note and handoff.
 
-There is no source package, `pyproject.toml`, `.gitignore`, database, test suite,
-CI workflow, release, issue backlog, or working Hermes integration.
+There is still no source package, `pyproject.toml`, database, test suite, CLI,
+CI workflow, release, or working Hermes integration.
 
 ## Authoritative project state
 
@@ -224,100 +266,34 @@ The GitHub repository is the authoritative project source. Future work should
 begin from the current `main` branch rather than an earlier chat attachment,
 export, or saved ZIP.
 
-## Known documentation inconsistency
+## Remaining open design ambiguities (flagged, not silently resolved)
 
-`docs/repository-structure.md` still labels the license as "to be selected" and
-lists the open-source license among deferred choices. That is stale. The project
-has adopted the MIT License. Correct this in the next approved documentation
-edit; do not reopen the license decision unless the project owner asks.
+The following items remain genuinely open and must be confirmed rather than
+assumed during implementation:
 
-## Important unresolved design decisions
-
-The following choices are genuinely unresolved. Preserve them as open rather
-than filling them with convenient defaults.
-
-### Product behavior
-
-- The exact fields the initial user wants for migraine, neck pain, lower-back pain, and
-  exercise
-- When Hermes should save immediately, when it should confirm, and which missing
-  details justify a follow-up
-- Whether one conversational statement may create entries in multiple tracking
-  areas
-- How recurring or continuous symptoms should be represented
-- Whether exercise is only its own tracking area, context for other entries, or
-  both
-- How much correction and revision history the user should see
-- Whether pending alerts are delivered immediately when quiet hours end
-
-### Privacy and storage
-
-- The local storage format
-- Whether operating-system account protection is sufficient for the first
-  prototype or the tracker database requires separate encryption
-- How local backups and deletion interact with revision history
-- The minimum stored history Hermes needs for a query
-- The first user-download format or formats
-
-### Interface and integration
-
-- Whether version one is Hermes-chat-only or also includes a minimal review and
-  correction screen
-- The current Hermes plugin manifest, public APIs, tool-registration mechanism,
-  scheduler, notification capability, installation flow, and compatible version
-- Packaging, dependency versions, CI, release process, and branch policy
-- The exact policy and wording for statements that may indicate urgent risk
-
-### Critical privacy question before implementation
-
-"Local data" must be defined at the model boundary. If Hermes uses a remote
-model, a conversational statement or selected history may be transmitted to the
-model provider even though the structured database remains local. The design
-must explicitly decide what may leave the device, under what user action, and
-how that use is disclosed. Do not claim that all information remains on-device
-unless the complete inference path is local.
+1. **Deletion vs. revision history and backups:** Whether `v1` entry deletion
+   defaults to soft-delete (reversible via undo/revision history) plus an
+   explicit permanent-purge command, or immediate hard-delete.
+2. **Urgent-risk policy wording and triggers:** Exact phrasing and narrow
+   triggering guidance for statements that may indicate acute emergency risk.
+3. **Target Hermes Agent runtime verification:** Exact Hermes Agent version,
+   `plugin.yaml` schema, `register(ctx)` hook details, and scheduler/outbound
+   notification APIs must be verified against the target Hermes Agent runtime
+   before implementing Phase 6 (Hermes adapter).
+4. **Continuous/multi-day symptom aggregation:** If a user switches a symptom
+   area between `episode` and `activity_log` patterns over time, how summaries
+   combine mixed records remains to be decided if real use requires it.
 
 ## Recommended next work sequence
 
-The next model should work in this order:
-
-1. **Inspect current state.** Read this note, `README.md`, and all four design
-   documents. Confirm the current `main` branch and working-tree status before
-   proposing changes.
-2. **Correct the known license inconsistency.** Ask the project owner for permission to update
-   `docs/repository-structure.md`, then remove the obsolete license placeholders.
-3. **Complete the personal-use design.** Work through the initial user's four tracking areas
-   one at a time. Start with the smallest natural conversation and derive only
-   the fields and follow-ups that real use requires.
-4. **Test the generic model with synthetic examples.** Confirm that the same
-   core concepts can represent an episode, a scheduled measurement, and a
-   simple activity without hard-coding a condition catalog.
-5. **Resolve the privacy boundary.** Decide how Hermes inference works, what
-   information a remote provider may receive, and how the user controls that
-   transfer.
-6. **Verify Hermes capabilities.** Inspect current first-party Hermes Agent
-   plugin documentation and source. Confirm public APIs, scheduling, local
-   notifications, quiet-hours feasibility, and packaging. Do not design against
-   remembered or obsolete interfaces.
-7. **Finish the written design.** Consolidate the accepted behavior, chosen
-   architecture, storage decision, safety boundary, and first-version scope.
-8. **Obtain the project owner's explicit approval of the completed design.** Approval of this
-   progress note or the current outline is not authorization to implement.
-9. **Write an implementation plan.** Define small, testable slices, beginning
-   with a local core and synthetic data. Identify verification evidence for each
-   slice.
-10. **Implement only after approval.** Add code, dependencies, tests, and plugin
-    packaging only within the approved plan.
-
-## Suggested first question for the next design session
-
-Continue with the initial user's migraine tracker, but do not ask the user to design a database.
-Ask what information she would want to retrieve later from a typical migraine
-entry beyond start time, end time, medication times, treatment response, and
-possible triggers. Use her answer to identify the minimum useful fields.
-
-After migraine behavior is complete, repeat the same process separately for
-neck pain, lower-back pain, and exercise.
+1. **Owner review of updated design docs and implementation plan.** Review the
+   diff across `docs/` and [implementation-plan.md](implementation-plan.md).
+2. **Resolve the two small product ambiguities** (deletion semantics and
+   urgent-risk wording) before Phase 3 and Phase 6 respectively.
+3. **Obtain explicit owner approval** to commit the design docs and begin
+   Phase 1 of the implementation plan.
+4. **Implement phase-by-phase** using synthetic data only, verifying each slice's
+   acceptance criteria before advancing.
 
 ## Authority and change boundaries
 
