@@ -187,6 +187,83 @@ class TestHermesAdapter(unittest.TestCase):
         )
         self.assertTrue(purged["ok"])
 
+    def test_v011_area_update_per_item_clarification_and_structured_dose(self) -> None:
+        # 1. Create an activity_log area with no reminders, then update it to add scheduled times
+        self._call(
+            "wellness_manage_area",
+            {"action": "create", "name": "Exercise", "pattern": "activity_log"},
+        )
+        updated = self._call(
+            "wellness_manage_area",
+            {
+                "action": "update",
+                "name": "Exercise",
+                "scheduled_times": ["09:00", "17:00"],
+            },
+        )
+        self.assertTrue(updated["ok"])
+        self.assertEqual(
+            updated["area"]["reminder_schedule"]["scheduled_times"], ["09:00", "17:00"]
+        )
+        self.assertTrue(updated["area"]["reminder_schedule"]["enabled"])
+
+        # 2. Multi-item batch where item 1 is valid and item 2 is missing area -> per-item clarification
+        self._call(
+            "wellness_manage_area",
+            {"action": "create", "name": "Migraine", "pattern": "episode"},
+        )
+        batch_clar = self._call(
+            "wellness_log",
+            {
+                "original_statement": "Walked 20 min and logged something else.",
+                "items": [
+                    {"area": "Exercise", "started_at": "2026-11-12T08:00:00+00:00"},
+                    {"started_at": "2026-11-12T08:30:00+00:00"},
+                ],
+            },
+        )
+        self.assertFalse(batch_clar["ok"])
+        self.assertEqual(batch_clar["status"], "needs_clarification")
+        self.assertEqual(len(batch_clar["clarifications"]), 1)
+        self.assertEqual(batch_clar["clarifications"][0]["item_index"], 2)
+        self.assertIn("Item 2", batch_clar["clarification_question"])
+
+        # 3. Structured factual dose_amount + dose_unit on medication entries (zero dosing advice)
+        self._call(
+            "wellness_log",
+            {
+                "original_statement": "Synthetic migraine + two doses of MedDelta.",
+                "items": [
+                    {"area": "Migraine", "started_at": "2026-11-12T10:00:00+00:00"},
+                    {
+                        "area": "Migraine",
+                        "event_type": "medication",
+                        "medication_name": "MedDelta",
+                        "taken_at": "2026-11-12T10:15:00+00:00",
+                        "dose_amount": 1,
+                        "dose_unit": "tablet",
+                    },
+                    {
+                        "area": "Migraine",
+                        "event_type": "medication",
+                        "medication_name": "MedDelta",
+                        "taken_at": "2026-11-12T12:15:00+00:00",
+                        "dose_amount": 1,
+                        "dose_unit": "tablet",
+                    },
+                ],
+            },
+        )
+        med_info = self._call("wellness_med_elapsed", {"medication_name": "MedDelta"})
+        self.assertTrue(med_info["ok"])
+        self.assertEqual(med_info["dose_amount"], 1)
+        self.assertEqual(med_info["dose_unit"], "tablet")
+        self.assertEqual(med_info["episode_dose_count"], 2)
+        self.assertNotIn("max_dose", med_info)
+
+        summary = self._call("wellness_summary", {"area": "Migraine"})
+        self.assertIn("MedDelta (1 tablet) at 2026-11-12T10:15:00+00:00", summary["summary_markdown"])
+
 
 if __name__ == "__main__":
     unittest.main()

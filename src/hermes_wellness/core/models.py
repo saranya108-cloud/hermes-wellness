@@ -321,6 +321,8 @@ class LogItem:
     episode_id: str | None = None
     medication_name: str | None = None
     taken_at: str | None = None
+    dose_amount: float | None = None
+    dose_unit: str | None = None
     values: dict[str, Any] = field(default_factory=dict)
     notes: str | None = None
     tags: list[str] = field(default_factory=list)
@@ -337,3 +339,4 @@ class WriteResult:
     receipt: str = ""
     clarification_question: str | None = None
     missing_fields: list[str] = field(default_factory=list)
+    clarifications: list[dict[str, Any]] = field(default_factory=list)

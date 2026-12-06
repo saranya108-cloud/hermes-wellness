@@ -74,6 +74,14 @@ def _build_parser() -> argparse.ArgumentParser:
     area_list.add_argument("--include-paused", action="store_true")
     area_list.add_argument("--include-archived", action="store_true")
 
+    area_upd = area_sub.add_parser("update", help="Update an existing tracking area.")
+    area_upd.add_argument("area", help="Area ID or name.")
+    area_upd.add_argument("--new-name", default=None)
+    area_upd.add_argument("--unit", default=None)
+    area_upd.add_argument("--check-in-minutes", type=int, default=None)
+    area_upd.add_argument("--remind-at", action="append", default=None)
+    area_upd.add_argument("--disable-reminders", action="store_true")
+
     for action in ("pause", "resume", "archive"):
         p = area_sub.add_parser(action, help=f"{action.capitalize()} a tracking area.")
         p.add_argument("area", help="Area ID or name.")
@@ -101,6 +109,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     log_p.add_argument("--med", dest="medication_name", default=None, help="Medication name.")
     log_p.add_argument("--taken-at", default=None, help="ISO-8601 time medication was taken.")
+    log_p.add_argument("--dose-amount", type=float, default=None, help="Optional factual numeric dose amount.")
+    log_p.add_argument("--dose-unit", default=None, help="Optional factual dose unit (e.g., tablet, mg).")
     log_p.add_argument("--pain-scale", type=float, default=None, help="Optional pain/severity value.")
     log_p.add_argument("--value", default=None, help="Optional measurement reading value.")
     log_p.add_argument("--unit", default=None, help="Optional unit for measurement value.")
@@ -294,6 +304,31 @@ def _handle_area(service: WellnessService, args: argparse.Namespace) -> int:
     found = service.get_area(args.area)
     if found is None:
         raise ValidationError("area_not_found", f"Wellness area '{args.area}' not found.")
+    if args.area_cmd == "update":
+        kwargs: dict[str, Any] = {}
+        if args.new_name is not None:
+            kwargs["name"] = args.new_name
+        if args.unit is not None:
+            kwargs["default_unit"] = args.unit
+        if args.disable_reminders or args.check_in_minutes is not None or args.remind_at is not None:
+            check_in = (
+                args.check_in_minutes
+                if args.check_in_minutes is not None
+                else found.reminder_schedule.check_in_interval_minutes
+            )
+            sched_times = (
+                list(args.remind_at)
+                if args.remind_at is not None
+                else list(found.reminder_schedule.scheduled_times)
+            )
+            kwargs["reminder_schedule"] = ReminderSchedule(
+                enabled=not args.disable_reminders and bool(check_in or sched_times),
+                check_in_interval_minutes=check_in,
+                scheduled_times=sched_times,
+            )
+        updated = service.update_area(found.id, **kwargs)
+        print(f"Updated area '{updated.name}' (id={updated.id}).")
+        return 0
     if args.area_cmd == "pause":
         service.pause_area(found.id)
         print(f"Paused area '{found.name}'.")
@@ -324,6 +359,8 @@ def _handle_log(service: WellnessService, args: argparse.Namespace) -> int:
         start_precision=TimePrecision(args.start_precision),
         medication_name=args.medication_name,
         taken_at=args.taken_at,
+        dose_amount=args.dose_amount,
+        dose_unit=args.dose_unit,
         values=values,
         notes=args.notes,
     )

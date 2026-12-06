@@ -1,96 +1,95 @@
 # Hermes Wellness
 
-> **Early design draft:** This repository does not contain a working
-> application. Hermes Wellness is an independent, unofficial community project
-> and is not affiliated with or endorsed by Nous Research. It is a personal
-> tracking concept, not a medical device, and is not intended for diagnosis,
-> treatment, prescribing, emergency monitoring, or replacement of professional
-> care.
+> **Personal wellness tracker — not a medical device:** Hermes Wellness is an
+> independent, unofficial community project and is not affiliated with or
+> endorsed by Nous Research. It is a personal tracking tool, not a medical
+> device, and is not intended for diagnosis, treatment, prescribing, dosing
+> advice, emergency monitoring, or replacement of professional care.
 
-Hermes Wellness is a proposed open-source, personal-first wellness tracker for
-Hermes Agent. A person describes symptoms, measurements, treatments, exercise,
-and other relevant events in ordinary conversation. The plugin turns those
-statements into a structured tracker that the person can review, correct,
-summarize, and download.
+Hermes Wellness (`v0.1.1`) is an open-source, local-first personal wellness
+tracker and **Hermes Agent** plugin. Describe symptoms, measurements,
+medications, exercise, and other wellness events in ordinary conversation; the
+plugin turns those statements into a structured, reviewable, correctable local
+SQLite record you can summarize and download in **Markdown**, **CSV**, or
+**JSON**.
 
-This repository is currently an **outline only**. It contains no working plugin,
-medical logic, database, or personal health data.
+## Key principles
 
-## Product principles
+- **Zero built-in conditions:** Each user creates only the tracking areas they
+  want (e.g., migraine, neck pain, lower-back pain, exercise, blood pressure,
+  weight, blood glucose).
+- **Simple by default, opt-in details:** Optional fields (such as a 1–10 pain
+  scale, structured dose amount/unit, duration, triggers, or notes) are
+  strictly opt-in and never nagged for.
+- **Conversation first, deterministic Core:** Clear statements save immediately
+  with a concise receipt and verbatim preservation of your original words. Core
+  asks a targeted follow-up only when a genuinely required fact is missing (such
+  as when a medication was taken or when an episode ended).
+- **Factual medication tracking:** Records medication name, time taken, and
+  optional dose/response, and reports exact elapsed time since your last logged
+  dose — never dosing safety advice.
+- **Attributable revisions & deletion choice:** Mistakes (such as wrong start or
+  end times) can be adjusted in place with append-only revision history and undo.
+  Deletion defaults to reversible soft-delete while clearly informing you of the
+  option to permanently hard-delete.
+- **Core-owned reminders & quiet hours:** Episode check-ins due during quiet
+  hours are held and delivered once when quiet hours end (deduplicated); stale
+  scheduled reminders during quiet hours are skipped without nagging.
+- **Local-only storage & privacy boundary:** All structured records live locally
+  in `~/.hermes-wellness/wellness.db` (`0700` dir / `0600` file permissions)
+  with zero cloud sync or EHR integration. The bundled Hermes skill prohibits
+  copying raw wellness entries into Hermes's cross-session `MEMORY.md`. *(Note:
+  if Hermes is configured with a cloud LLM provider, active chat turns still
+  traverse that provider unless you run a local model.)*
 
-- **User-defined tracking areas.** The product does not impose a fixed list of
-  conditions. Each person chooses what to track.
-- **Conversation first.** Hermes is the primary logging interface.
-- **Reviewable structure.** The user can see and correct what Hermes recorded.
-- **Local only.** Tracker data remains on the user's device unless the user
-  deliberately downloads a copy.
-- **Assistant independent.** The wellness core should not depend permanently on
-  Hermes, even though Hermes is the first integration.
-- **Support, not diagnosis.** The product helps people record and understand
-  their own information; it does not diagnose, prescribe, or replace medical
-  care.
+## Install in Hermes Agent
 
-## Initial personal use case
+```bash
+hermes plugins install saranya108-cloud/hermes-wellness
+hermes plugins enable hermes-wellness
+```
 
-The first user wants to create four tracking areas:
+Start a new Hermes chat session, then tell Hermes what you want to track (for
+example: *"Add a Migraine tracker with an optional 1–10 pain scale and 6-hour
+check-ins, and set my quiet hours to 10pm–7am"*).
 
-1. Migraine
-2. Neck pain
-3. Lower-back pain
-4. Exercise
+### Registered Hermes tools (`hermes_wellness` toolset)
 
-These are examples of user configuration, not built-in conditions. Another user
-might create trackers for blood pressure, glucose, sleep, digestion, medication
-effects, or something else.
+- `wellness_manage_area` — create, list, update (including reminder schedules), pause, resume, or archive user-defined areas
+- `wellness_log` — save-when-clear logging with per-item clarification and linked multi-category entries
+- `wellness_close_episode` — close an open episode with exact, approximate, or explicit unknown end time
+- `wellness_correct_entry` — adjust timestamps, opt-in values, or notes (attributable revisions + undo)
+- `wellness_delete_entry` — soft-delete (reversible), restore, or permanently hard-delete (`purge`)
+- `wellness_med_elapsed` — strictly factual elapsed time since a medication was last logged
+- `wellness_summary` — scoped factual Markdown summary (monthly counts, durations, med timelines, completeness notes, non-causal co-occurrences)
+- `wellness_export` — user-initiated local download in `md`, `csv`, or `json`
+- `wellness_reminders` — configure quiet hours or evaluate due Core reminders
 
-## Proposed user experience
+## Local CLI quickstart (no LLM required)
 
-1. The user creates a tracking area and chooses what matters to them.
-2. The user tells Hermes what happened in ordinary language.
-3. Hermes proposes a structured entry and asks only for important missing or
-   ambiguous information.
-4. The user can review and correct the entry.
-5. Over time, the user can request histories, summaries, downloads, and
-   cautious observations about possible patterns.
+```bash
+PYTHONPATH=src python3 -m hermes_wellness.cli.main area add "Migraine" --pattern episode --opt-in-pain-scale --check-in-minutes 360
+PYTHONPATH=src python3 -m hermes_wellness.cli.main area list
+PYTHONPATH=src python3 -m hermes_wellness.cli.main summary
+PYTHONPATH=src python3 -m hermes_wellness.cli.main export --format csv --output ./wellness.csv
+```
 
-## Simple setup and reminders
+## Development & verification
 
-Hermes keeps setup conversational. It asks what the person wants to track,
-which details matter, whether reminders are wanted, and what times to use. The
-user does not have to configure a rule engine or choose technical tracker
-types.
+```bash
+PYTHONPATH=src python3 -W error -m unittest discover -s tests -v
+hermes plugins doctor . --ci
+hermes plugins validate .
+```
 
-Different tracking areas can behave differently behind the scenes. An ongoing
-episode can have a start and end, a measurement can have scheduled reminders,
-and an activity can simply be logged when it happens. Reminder schedules and
-quiet hours belong to the user, not to a fixed list of conditions.
-
-Medication logging is factual: Hermes records what the user says they took and
-the date and time. It can report when a medication was taken and how much time
-has elapsed, but it does not decide when another dose is safe.
-
-## Data boundary
-
-Hermes Wellness is a tracker, not a medical-record system. It does not import
-medical records or connect to healthcare systems. Tracker data stays local and
-is not automatically transmitted or shared.
-
-The user may deliberately download their tracker data to their own device. The
-downloaded file belongs to the user, who may keep it private or share it with
-family, a healthcare professional, or anyone else they choose. The application
-does not monitor, transmit, or control the file after download.
-
-## Documents
+## Design documentation
 
 - [Product concept](docs/concept.md)
-- [Proposed data model](docs/data-model.md)
+- [Data model](docs/data-model.md)
 - [Privacy and safety](docs/privacy-and-safety.md)
-- [Proposed repository structure](docs/repository-structure.md)
-
-## Current status
-
-**Draft for discussion.** The next step is to review and approve the design
-before implementation planning begins.
+- [Repository structure](docs/repository-structure.md)
+- [Phased v1 implementation plan](docs/implementation-plan.md)
+- [Progress note and handoff](docs/PROGRESS-NOTE.md)
 
 ## License
 

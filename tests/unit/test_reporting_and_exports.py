@@ -197,6 +197,29 @@ class TestReportingAndExports(unittest.TestCase):
         # Revisions include episode close + pain scale correction + unknown close
         self.assertGreaterEqual(len(data["revisions"]), 3)
 
+    def test_duplicate_co_occurrence_links_collapsed_in_summary(self) -> None:
+        from hermes_wellness.core.models import Relationship, RelationshipKind
+
+        profile = self.service.get_profile()
+        entries = self.store.list_entries(profile.id)
+        ex_entry = next(e for e in entries if e.area_id == self.exercise.id)
+        back_entry = next(e for e in entries if e.area_id == self.back.id)
+
+        # Add a duplicate reverse relationship for the exact same pair
+        self.store.create_relationship(
+            Relationship(
+                source_entry_id=back_entry.id,
+                target_entry_id=ex_entry.id,
+                kind=RelationshipKind.RELATED_TO,
+                note="Duplicate reverse link",
+            )
+        )
+        summary = self.service.build_summary(
+            start_iso="2026-11-01T00:00:00+00:00",
+            end_iso="2026-11-30T23:59:59+00:00",
+        )
+        self.assertEqual(len(summary.linked_co_occurrences), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

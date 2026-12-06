@@ -130,7 +130,7 @@ class WellnessService:
         )
         created = self.repo.create_area(area)
         if (
-            created.pattern == TrackingPattern.MEASUREMENT
+            created.pattern in (TrackingPattern.MEASUREMENT, TrackingPattern.ACTIVITY_LOG)
             and created.reminder_schedule.enabled
         ):
             self.reminders.ensure_next_measurement_reminder(
@@ -171,6 +171,7 @@ class WellnessService:
         fields: Sequence[FieldDefinition] | object = _UNSET,
         default_unit: str | None | object = _UNSET,
         reminder_schedule: ReminderSchedule | object = _UNSET,
+        now_utc: datetime | None = None,
     ) -> WellnessArea:
         """Update configuration of an existing wellness area."""
         area = self._require_area(area_id)
@@ -211,8 +212,16 @@ class WellnessService:
                 area.pattern, reminder_schedule
             )
 
-        area.updated_at = utc_now_iso()
-        return self.repo.update_area(area)
+        now_dt = now_utc or datetime.now(timezone.utc)
+        area.updated_at = now_dt.isoformat()
+        updated = self.repo.update_area(area)
+        if reminder_schedule is not _UNSET and updated.pattern in (
+            TrackingPattern.MEASUREMENT,
+            TrackingPattern.ACTIVITY_LOG,
+        ):
+            profile = self.get_profile()
+            self.reminders.reschedule_area_reminders(profile, updated, now_utc=now_dt)
+        return updated
 
     def pause_area(self, area_id: str) -> WellnessArea:
         """Pause a wellness area without deleting historical entries."""
@@ -269,9 +278,10 @@ class WellnessService:
         now_iso = now_dt.isoformat()
 
         prepared: list[tuple[WellnessArea, LogItem, EventType, dict[str, Any]]] = []
+        clarifications: list[dict[str, Any]] = []
 
-        # Validate every item before writing anything (all-or-nothing clarification).
-        for item in items:
+        # Validate every item before writing anything (all-or-nothing, with per-item details).
+        for idx, item in enumerate(items, start=1):
             area = self._resolve_active_area(item.area, active_areas)
             if area is None:
                 area_names = ", ".join(a.name for a in active_areas)
@@ -280,11 +290,20 @@ class WellnessService:
                     if area_names
                     else " You do not have any tracking areas yet—what category would you like to add?"
                 )
-                return WriteResult(
-                    status=WriteStatus.NEEDS_CLARIFICATION,
-                    clarification_question=f"Which tracking area is this for?{hint}",
-                    missing_fields=["area"],
+                label = (
+                    item.medication_name
+                    or (item.event_type.value if item.event_type else None)
+                    or f"item {idx}"
                 )
+                clarifications.append(
+                    {
+                        "item_index": idx,
+                        "item_label": label,
+                        "missing_field": "area",
+                        "question": f"Which tracking area is this for?{hint}",
+                    }
+                )
+                continue
 
             event_type = self._resolve_event_type(area, item)
 
@@ -295,26 +314,57 @@ class WellnessService:
                     or str(item.values.get("medication_name", "")).strip()
                 )
                 if not med_name:
-                    return WriteResult(
-                        status=WriteStatus.NEEDS_CLARIFICATION,
-                        clarification_question="Which medication did you take?",
-                        missing_fields=["medication_name"],
+                    clarifications.append(
+                        {
+                            "item_index": idx,
+                            "item_label": f"{area.name} medication",
+                            "missing_field": "medication_name",
+                            "question": "Which medication did you take?",
+                        }
                     )
+                    continue
                 taken_raw = item.taken_at or item.started_at
                 if not taken_raw:
-                    return WriteResult(
-                        status=WriteStatus.NEEDS_CLARIFICATION,
-                        clarification_question=f"What time did you take {med_name}?",
-                        missing_fields=["taken_at"],
+                    clarifications.append(
+                        {
+                            "item_index": idx,
+                            "item_label": f"medication '{med_name}'",
+                            "missing_field": "taken_at",
+                            "question": f"What time did you take {med_name}?",
+                        }
                     )
+                    continue
                 values = dict(item.values)
                 values["medication_name"] = med_name
+                if item.dose_amount is not None:
+                    values["dose_amount"] = item.dose_amount
+                if item.dose_unit is not None and item.dose_unit.strip():
+                    values["dose_unit"] = item.dose_unit.strip()
                 validated_values = validate_entry_values(area.fields, values)
                 prepared.append((area, item, event_type, validated_values))
                 continue
 
             validated_values = validate_entry_values(area.fields, item.values)
             prepared.append((area, item, event_type, validated_values))
+
+        if clarifications:
+            missing_fields = list(
+                dict.fromkeys(c["missing_field"] for c in clarifications)
+            )
+            if len(items) == 1 and len(clarifications) == 1:
+                combined_q = clarifications[0]["question"]
+            else:
+                parts = [
+                    f"Item {c['item_index']} ({c['item_label']}): {c['question']}"
+                    for c in clarifications
+                ]
+                combined_q = " ".join(parts)
+            return WriteResult(
+                status=WriteStatus.NEEDS_CLARIFICATION,
+                clarification_question=combined_q,
+                missing_fields=missing_fields,
+                clarifications=clarifications,
+            )
 
         # All items clear -> save immediately.
         saved_entries: list[Entry] = []
@@ -519,11 +569,21 @@ class WellnessService:
         hours, mins = divmod(elapsed_minutes, 60)
         elapsed_human = f"{hours}h {mins}m" if hours else f"{mins}m"
 
+        episode_dose_count: int | None = None
+        if latest.episode_id:
+            episode_dose_count = sum(
+                1 for m in matching if m.episode_id == latest.episode_id
+            )
+
         return {
             "medication_name": latest.values.get("medication_name", medication_name),
             "last_taken_at": latest.started_at,
             "elapsed_minutes": elapsed_minutes,
             "elapsed_human": elapsed_human,
+            "dose_amount": latest.values.get("dose_amount"),
+            "dose_unit": latest.values.get("dose_unit"),
+            "dose": latest.values.get("dose"),
+            "episode_dose_count": episode_dose_count,
             "entry_id": latest.id,
             "episode_id": latest.episode_id,
         }

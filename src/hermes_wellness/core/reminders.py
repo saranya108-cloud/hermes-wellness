@@ -142,6 +142,27 @@ class ReminderEngine:
         )
         return self.repo.save_reminder(reminder)
 
+    def reschedule_area_reminders(
+        self,
+        profile: Profile,
+        area: WellnessArea,
+        *,
+        now_utc: datetime,
+    ) -> ReminderState | None:
+        """Cancel pending scheduled reminders for an area and re-queue if enabled."""
+        now_iso = now_utc.isoformat()
+        pending = self.repo.list_reminders(
+            profile.id,
+            statuses=(ReminderStatus.PENDING,),
+            area_id=area.id,
+        )
+        for rem in pending:
+            if rem.kind == ReminderKind.SCHEDULED_MEASUREMENT:
+                rem.status = ReminderStatus.CANCELLED
+                rem.updated_at = now_iso
+                self.repo.save_reminder(rem)
+        return self.ensure_next_measurement_reminder(profile, area, now_utc=now_utc)
+
     def cancel_episode_reminders(
         self,
         profile_id: str,
@@ -169,10 +190,10 @@ class ReminderEngine:
         *,
         now_utc: datetime,
     ) -> ReminderState | None:
-        """Ensure an active measurement area has its next scheduled reminder queued."""
+        """Ensure an active measurement or activity_log area has its next scheduled reminder queued."""
         if (
             area.status != AreaStatus.ACTIVE
-            or area.pattern != TrackingPattern.MEASUREMENT
+            or area.pattern not in (TrackingPattern.MEASUREMENT, TrackingPattern.ACTIVITY_LOG)
             or not area.reminder_schedule.enabled
             or not area.reminder_schedule.scheduled_times
         ):
@@ -205,6 +226,27 @@ class ReminderEngine:
             updated_at=now_iso,
         )
         return self.repo.save_reminder(reminder)
+
+    def reschedule_area_reminders(
+        self,
+        profile: Profile,
+        area: WellnessArea,
+        *,
+        now_utc: datetime,
+    ) -> ReminderState | None:
+        """Cancel pending scheduled reminders for an area and re-queue if enabled."""
+        now_iso = now_utc.isoformat()
+        pending = self.repo.list_reminders(
+            profile.id,
+            statuses=(ReminderStatus.PENDING,),
+            area_id=area.id,
+        )
+        for rem in pending:
+            if rem.kind == ReminderKind.SCHEDULED_MEASUREMENT:
+                rem.status = ReminderStatus.CANCELLED
+                rem.updated_at = now_iso
+                self.repo.save_reminder(rem)
+        return self.ensure_next_measurement_reminder(profile, area, now_utc=now_utc)
 
     def evaluate_due_reminders(
         self,
@@ -331,13 +373,18 @@ class ReminderEngine:
             rem.updated_at = now_iso
             self.repo.save_reminder(rem)
 
+            msg = (
+                f"Reminder: Time to log your {area.name} measurement."
+                if area.pattern == TrackingPattern.MEASUREMENT
+                else f"Reminder: Time for your {area.name} log."
+            )
             alerts.append(
                 DueAlert(
                     reminder_id=rem.id,
                     area_id=area.id,
                     area_name=area.name,
                     kind=ReminderKind.SCHEDULED_MEASUREMENT,
-                    message=f"Reminder: Time to log your {area.name} measurement.",
+                    message=msg,
                     due_at=rem.due_at,
                     delivered_at=now_iso,
                 )

@@ -14,12 +14,16 @@ WELLNESS_MANAGE_AREA = {
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["create", "list", "pause", "resume", "archive"],
+                "enum": ["create", "list", "update", "pause", "resume", "archive"],
                 "description": "Operation to perform on wellness areas.",
             },
             "name": {
                 "type": "string",
-                "description": "User-visible tracking category name (for create/pause/resume/archive).",
+                "description": "User-visible tracking category name or ID (for create/update/pause/resume/archive).",
+            },
+            "new_name": {
+                "type": "string",
+                "description": "Optional new name when action='update'.",
             },
             "pattern": {
                 "type": "string",
@@ -37,6 +41,10 @@ WELLNESS_MANAGE_AREA = {
                 "type": "boolean",
                 "description": "If true, enables an opt-in 1-10 pain/severity scale.",
             },
+            "reminders_enabled": {
+                "type": "boolean",
+                "description": "Optional explicit toggle to enable or disable reminders when updating an area.",
+            },
             "check_in_interval_minutes": {
                 "type": "integer",
                 "description": "Optional episode check-in interval in minutes (e.g., 360 for 6 hours).",
@@ -44,7 +52,7 @@ WELLNESS_MANAGE_AREA = {
             "scheduled_times": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Optional HH:MM reminder times for scheduled measurements.",
+                "description": "Optional HH:MM reminder times for scheduled measurements or activity logs.",
             },
             "include_paused": {"type": "boolean"},
             "include_archived": {"type": "boolean"},
@@ -87,6 +95,8 @@ WELLNESS_LOG = {
                         "episode_id": {"type": "string"},
                         "medication_name": {"type": "string"},
                         "taken_at": {"type": "string", "description": "ISO-8601 time medication was taken (required for medications)."},
+                        "dose_amount": {"type": "number", "description": "Optional factual numeric dose amount (e.g., 1 or 440)."},
+                        "dose_unit": {"type": "string", "description": "Optional factual dose unit (e.g., tablet, mg)."},
                         "values": {
                             "type": "object",
                             "description": "Opt-in structured values explicitly supplied by the user (e.g., pain_scale, reading, duration_minutes, dose, response).",

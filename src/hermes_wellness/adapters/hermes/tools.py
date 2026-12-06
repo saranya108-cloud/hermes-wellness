@@ -70,9 +70,75 @@ def build_handlers(service_factory: ServiceFactory) -> dict[str, Callable[..., s
                                 "status": a.status.value,
                                 "default_unit": a.default_unit,
                                 "opt_in_fields": [f.name for f in a.fields],
+                                "reminder_schedule": a.reminder_schedule.to_dict(),
                             }
                             for a in areas
                         ],
+                    }
+                )
+            if action == "update":
+                target = str(args.get("name", "")).strip()
+                found = service.get_area(target)
+                if found is None:
+                    return _json_error("area_not_found", f"Wellness area '{target}' not found.")
+                update_kwargs: dict[str, Any] = {}
+                if args.get("new_name"):
+                    update_kwargs["name"] = str(args["new_name"])
+                if "default_unit" in args:
+                    update_kwargs["default_unit"] = args.get("default_unit")
+                if "opt_in_pain_scale" in args:
+                    other_fields = [
+                        f for f in found.fields if f.name.lower() != "pain_scale"
+                    ]
+                    if args.get("opt_in_pain_scale"):
+                        other_fields.append(
+                            FieldDefinition(
+                                name="pain_scale",
+                                field_type=FieldType.SCALE,
+                                label="Pain (1-10)",
+                                min_value=1,
+                                max_value=10,
+                                opt_in=True,
+                            )
+                        )
+                    update_kwargs["fields"] = other_fields
+                if any(
+                    k in args
+                    for k in ("reminders_enabled", "check_in_interval_minutes", "scheduled_times")
+                ):
+                    check_in = (
+                        int(args["check_in_interval_minutes"])
+                        if args.get("check_in_interval_minutes") is not None
+                        else found.reminder_schedule.check_in_interval_minutes
+                    )
+                    sched_times = (
+                        list(args["scheduled_times"])
+                        if "scheduled_times" in args and args["scheduled_times"] is not None
+                        else list(found.reminder_schedule.scheduled_times)
+                    )
+                    enabled = (
+                        bool(args["reminders_enabled"])
+                        if "reminders_enabled" in args and args["reminders_enabled"] is not None
+                        else bool(check_in or sched_times)
+                    )
+                    update_kwargs["reminder_schedule"] = ReminderSchedule(
+                        enabled=enabled,
+                        check_in_interval_minutes=check_in,
+                        scheduled_times=sched_times,
+                    )
+                updated = service.update_area(found.id, **update_kwargs)
+                return json.dumps(
+                    {
+                        "ok": True,
+                        "area": {
+                            "id": updated.id,
+                            "name": updated.name,
+                            "pattern": updated.pattern.value,
+                            "status": updated.status.value,
+                            "default_unit": updated.default_unit,
+                            "opt_in_fields": [f.name for f in updated.fields],
+                            "reminder_schedule": updated.reminder_schedule.to_dict(),
+                        },
                     }
                 )
             if action == "create":
@@ -157,6 +223,8 @@ def build_handlers(service_factory: ServiceFactory) -> dict[str, Callable[..., s
                         episode_id=raw.get("episode_id"),
                         medication_name=raw.get("medication_name"),
                         taken_at=raw.get("taken_at"),
+                        dose_amount=raw.get("dose_amount"),
+                        dose_unit=raw.get("dose_unit"),
                         values=dict(raw.get("values") or {}),
                         notes=raw.get("notes"),
                         tags=list(raw.get("tags") or []),
@@ -172,6 +240,7 @@ def build_handlers(service_factory: ServiceFactory) -> dict[str, Callable[..., s
                         "status": res.status.value,
                         "clarification_question": res.clarification_question,
                         "missing_fields": res.missing_fields,
+                        "clarifications": res.clarifications,
                     }
                 )
             return json.dumps(
@@ -225,6 +294,7 @@ def build_handlers(service_factory: ServiceFactory) -> dict[str, Callable[..., s
                         "status": res.status.value,
                         "clarification_question": res.clarification_question,
                         "missing_fields": res.missing_fields,
+                        "clarifications": res.clarifications,
                     }
                 )
             return json.dumps(

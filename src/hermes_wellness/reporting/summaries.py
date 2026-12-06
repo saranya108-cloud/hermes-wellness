@@ -166,6 +166,8 @@ def build_period_summary(
                     {
                         "medication_name": m.values.get("medication_name"),
                         "taken_at": m.started_at,
+                        "dose_amount": m.values.get("dose_amount"),
+                        "dose_unit": m.values.get("dose_unit"),
                         "dose": m.values.get("dose"),
                         "response": m.values.get("response"),
                     }
@@ -245,8 +247,10 @@ def build_period_summary(
             )
         )
 
-    # Collect non-causal relationships among entries in the selected period.
+    # Collect non-causal relationships among entries in the selected period,
+    # collapsing duplicate links for the same area/timestamp pair.
     seen_rels: set[str] = set()
+    seen_pairs: set[frozenset[tuple[str, str]]] = set()
     co_occurrences: list[dict[str, Any]] = []
     for entry in entries:
         rels: list[Relationship] = repo.list_relationships(entry.id)
@@ -260,14 +264,22 @@ def build_period_summary(
                 continue
             src_area = area_by_id.get(src.area_id)
             tgt_area = area_by_id.get(tgt.area_id)
+            src_name = src_area.name if src_area else src.area_id
+            tgt_name = tgt_area.name if tgt_area else tgt.area_id
+            src_time = src.started_at or src.logged_at
+            tgt_time = tgt.started_at or tgt.logged_at
+            pair_key = frozenset([(src_name, src_time), (tgt_name, tgt_time)])
+            if pair_key in seen_pairs:
+                continue
+            seen_pairs.add(pair_key)
             co_occurrences.append(
                 {
                     "relationship_id": rel.id,
                     "kind": rel.kind.value,
-                    "source_area": src_area.name if src_area else src.area_id,
-                    "source_time": src.started_at or src.logged_at,
-                    "target_area": tgt_area.name if tgt_area else tgt.area_id,
-                    "target_time": tgt.started_at or tgt.logged_at,
+                    "source_area": src_name,
+                    "source_time": src_time,
+                    "target_area": tgt_name,
+                    "target_time": tgt_time,
                     "note": rel.note,
                 }
             )
@@ -337,10 +349,18 @@ def render_summary_markdown(summary: PeriodSummary) -> str:
                 )
                 meds_desc = ""
                 if ep.medications:
-                    med_parts = [
-                        f"{m['medication_name']} at {m['taken_at']}"
-                        for m in ep.medications
-                    ]
+                    med_parts = []
+                    for m in ep.medications:
+                        dose_str = ""
+                        if m.get("dose_amount") is not None and m.get("dose_unit"):
+                            amt = m["dose_amount"]
+                            amt_txt = int(amt) if float(amt).is_integer() else amt
+                            dose_str = f" ({amt_txt} {m['dose_unit']})"
+                        elif m.get("dose"):
+                            dose_str = f" ({m['dose']})"
+                        med_parts.append(
+                            f"{m['medication_name']}{dose_str} at {m['taken_at']}"
+                        )
                     meds_desc = f" | Meds: {', '.join(med_parts)}"
                 extras = f" | Details: {ep.opt_in_values}" if ep.opt_in_values else ""
                 lines.append(

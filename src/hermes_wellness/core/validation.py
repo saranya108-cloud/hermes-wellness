@@ -126,11 +126,11 @@ def validate_reminder_schedule(
                     "missing_check_in_interval",
                     "Enabled episode reminders require a positive check_in_interval_minutes.",
                 )
-        elif pattern == TrackingPattern.MEASUREMENT:
+        elif pattern in (TrackingPattern.MEASUREMENT, TrackingPattern.ACTIVITY_LOG):
             if not validated_times:
                 raise ValidationError(
                     "missing_scheduled_times",
-                    "Enabled measurement reminders require at least one scheduled HH:MM time.",
+                    "Enabled scheduled reminders require at least one HH:MM time.",
                 )
 
     return ReminderSchedule(
